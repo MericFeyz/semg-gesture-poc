@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Local firmware builds (any name/location)
+build*/
+twister-out/
+
+# Datasets are downloaded separately (see host/data/README.md)
+host/data/DB2_s1/
+host/data/*.mat
+
+# Regenerable training outputs (committed artifacts/ holds the frozen models)
+host/saved_model/
+
+# Debugging log
+app/DEBUGGING.md
+

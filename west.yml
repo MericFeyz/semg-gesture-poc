@@ -1,0 +1,36 @@
+# Freestanding application manifest (Zephyr "T2" topology).
+#
+# This repository is its own west manifest repository: `west init -m <url>`
+# clones it, pulls in the nRF Connect SDK (which transitively brings Zephyr,
+# TF-M, CMSIS-NN, hal_nordic, ...) and the TensorFlow Lite Micro module.
+# No manual edits to the NCS checkout are required.
+manifest:
+  remotes:
+    - name: ncs
+      url-base: https://github.com/nrfconnect
+    - name: zephyrproject
+      url-base: https://github.com/zephyrproject-rtos
+
+  projects:
+    # nRF Connect SDK v3.3.0; `import: true` pulls Zephyr and all SDK modules
+    # with their NCS-pinned revisions. Note the repo lives at sdk-nrf, hence
+    # the explicit repo-path.
+    - name: nrf
+      remote: ncs
+      repo-path: sdk-nrf
+      revision: v3.3.0
+      import: true
+
+    # TensorFlow Lite Micro (LiteRT Micro). Zephyr v4.3 (as shipped in NCS
+    # v3.3.0) carries in-tree module glue at zephyr/modules/tflite-micro that
+    # builds the library and wires the CMSIS-NN optimized kernels
+    # (CONFIG_TENSORFLOW_LITE_MICRO_CMSIS_NN_KERNELS).
+    # Revision matches the commit validated on hardware in this project.
+    - name: tflite-micro
+      remote: zephyrproject
+      repo-path: tflite-micro
+      revision: 8d404de73acf7687831e16d88e86e4f73cfddf8e
+      path: modules/lib/tflite-micro
+
+  self:
+    path: semg-gesture-poc
