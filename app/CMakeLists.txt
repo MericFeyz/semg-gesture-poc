@@ -11,3 +11,4 @@ set(NO_THREADSAFE_STATICS $<TARGET_PROPERTY:compiler-cpp,no_threadsafe_statics>)
 zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:${NO_THREADSAFE_STATICS}>)
 
 target_sources(app PRIVATE src/main.cpp src/model_data.cpp)
+target_sources_ifdef(CONFIG_SEMG_TD_BENCH app PRIVATE src/td_bench.cpp)

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "sEMG gesture classification"
+
+config SEMG_BENCH
+	bool "Run an on-device inference benchmark before READY"
+	depends on CPU_CORTEX_M
+	help
+	  Times Invoke() with the Cortex-M33 DWT cycle counter (one cold run,
+	  then warm runs), profiles every operator and prints the output tensor
+	  for a deterministic input. Adds ~15 s to boot, so it is off by default;
+	  enable it with -DEXTRA_CONF_FILE=bench.conf (see host/ninapro/board_bench.py).
+
+config SEMG_TD_BENCH
+	bool "Run an on-device Hudgins TD feature extraction benchmark before READY"
+	depends on CPU_CORTEX_M
+	help
+	  Times float32 and int8 Hudgins TD feature extraction (RMS, WL, ZC, SSC)
+	  with the Cortex-M33 DWT cycle counter and dumps feature values for host
+	  parity verification. Enable with -DEXTRA_CONF_FILE=td_bench.conf.
+
+source "Kconfig.zephyr"

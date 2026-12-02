@@ -1,30 +1,24 @@
-"""Export the trained TFLite model + normalization constants as C++ sources.
+"""Export a trained TFLite model + class names as C++ sources for the firmware.
 
-Generates ``model_data.h`` and ``model_data.cpp`` suitable for embedding in the
-Zephyr/nRF firmware (TensorFlow Lite Micro / LiteRT Micro).
+The firmware no longer owns normalization: the host streams model-ready int8
+samples, so only the model bytes, class names and shape macros are emitted.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
+
+import tensorflow as tf
 
 from .utils import pkg_root, read_json
 
 
-def _fmt_float(v: float) -> str:
-    return f"{v!r}f"
-
-
 def _c_array_bytes(data: bytes, name: str, width: int = 12) -> str:
     lines = []
-    # TFLM reinterprets flatbuffer shape/quantization vectors in place
-    # (FlatBufferVectorToTfLiteTypeArray), so the embedded buffer must keep the
-    # flatbuffer's internal alignment. A plain char array has alignment 1 and
-    # lands at arbitrary flash offsets, which faults on LDRD (always
-    # alignment-checked) when TFLM reads dims->data[]. 16 covers every scalar
-    # type flatbuffers may align to.
+    # TFLM reinterprets flatbuffer shape/quantization vectors in place, so the
+    # embedded buffer must keep the flatbuffer's internal alignment. 16 covers
+    # every scalar type flatbuffers may align to.
     lines.append(
         f"const unsigned char {name}[] __attribute__((aligned(16))) = {{"
     )
@@ -36,21 +30,54 @@ def _c_array_bytes(data: bytes, name: str, width: int = 12) -> str:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Export TFLite model + normalization as C++ for firmware")
-    ap.add_argument("--model", type=Path, default=pkg_root() / "artifacts" / "model_float.tflite")
-    ap.add_argument("--train-metrics", type=Path, default=pkg_root() / "artifacts" / "train_metrics.json")
+    ap = argparse.ArgumentParser(description="Export a TFLite model as C++ for the firmware")
+    ap.add_argument("--model", type=Path, required=True)
+    ap.add_argument("--metrics", type=Path, required=True,
+                    help="train_metrics JSON (class names + shapes)")
     ap.add_argument("--out-dir", type=Path, default=pkg_root() / "artifacts" / "firmware")
     args = ap.parse_args()
 
     model_bytes = Path(args.model).read_bytes()
-    metrics = read_json(Path(args.train_metrics))
-
-    channel_mean = metrics["channel_mean"]
-    channel_std = metrics["channel_std"]
+    metrics = read_json(Path(args.metrics))
     class_names = metrics["class_names"]
-    window_size = int(metrics["window_size"])
-    num_channels = len(channel_mean)
     num_classes = len(class_names)
+
+    interpreter = tf.lite.Interpreter(model_content=model_bytes)
+    interpreter.allocate_tensors()
+    details = interpreter.get_input_details()
+    shapes = [tuple(int(v) for v in d["shape"]) for d in details]
+    if len(shapes) not in (1, 2):
+        raise RuntimeError(f"expected 1 or 2 model inputs, got {len(shapes)}")
+
+    expected_emg = tuple(int(v) for v in metrics["input_shape"])
+    expected_imu = (
+        tuple(int(v) for v in metrics["imu_shape"])
+        if metrics.get("imu_shape") is not None
+        else None
+    )
+
+    def find_shape(expected: tuple[int, ...], label: str) -> tuple[int, ...]:
+        for shape in shapes:
+            if tuple(shape[1:]) == expected:
+                return shape
+        raise RuntimeError(
+            f"no model input matches {label} shape {expected}; inputs={[s[1:] for s in shapes]}"
+        )
+
+    emg_shape = find_shape(expected_emg, "sEMG")
+    if len(emg_shape) != 3:
+        raise RuntimeError(f"unexpected EMG input shape: {emg_shape}")
+    emg_window, emg_channels = emg_shape[1], emg_shape[2]
+    # Early fusion folds the IMU into the sEMG tensor ([400, 15]): its metrics
+    # carry an imu_shape, but the model has a single input and no IMU stream.
+    has_imu = expected_imu is not None and len(shapes) == 2
+    if has_imu:
+        imu_shape = find_shape(expected_imu, "IMU")
+        if len(imu_shape) != 3:
+            raise RuntimeError(f"unexpected IMU input shape: {imu_shape}")
+        imu_window, imu_channels = imu_shape[1], imu_shape[2]
+    else:
+        imu_window, imu_channels = 0, 0
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -61,15 +88,16 @@ def main() -> None:
 
 #include <cstddef>
 
-#define SEMG_NUM_CHANNELS {num_channels}
-#define SEMG_WINDOW_SIZE {window_size}
+#define SEMG_NUM_CHANNELS {emg_channels}
+#define SEMG_WINDOW_SIZE {emg_window}
 #define SEMG_NUM_CLASSES {num_classes}
+#define SEMG_HAS_IMU {1 if has_imu else 0}
+#define SEMG_IMU_WINDOW_SIZE {imu_window}
+#define SEMG_IMU_NUM_CHANNELS {imu_channels}
 
 extern const unsigned char g_semg_model[];
 extern const unsigned int g_semg_model_len;
 
-extern const float g_channel_mean[SEMG_NUM_CHANNELS];
-extern const float g_channel_std[SEMG_NUM_CHANNELS];
 extern const char *const g_class_names[SEMG_NUM_CLASSES];
 """
 
@@ -81,14 +109,6 @@ extern const char *const g_class_names[SEMG_NUM_CLASSES];
 
 const unsigned int g_semg_model_len = {len(model_bytes)};
 
-const float g_channel_mean[SEMG_NUM_CHANNELS] = {{
-{chr(10).join("  " + _fmt_float(v) + "," for v in channel_mean)}
-}};
-
-const float g_channel_std[SEMG_NUM_CHANNELS] = {{
-{chr(10).join("  " + _fmt_float(v) + "," for v in channel_std)}
-}};
-
 const char *const g_class_names[SEMG_NUM_CLASSES] = {{
 {chr(10).join(f'  "{n}",' for n in class_names)}
 }};
@@ -98,7 +118,10 @@ const char *const g_class_names[SEMG_NUM_CLASSES] = {{
     (out_dir / "model_data.cpp").write_text(cpp, encoding="utf-8")
 
     print(f"Wrote {out_dir / 'model_data.h'} and {out_dir / 'model_data.cpp'}")
-    print(f"  model: {len(model_bytes)} bytes, input [{window_size}, {num_channels}], {num_classes} classes")
+    print(
+        f"  model: {len(model_bytes)} bytes, emg [{emg_window}, {emg_channels}], "
+        f"imu [{imu_window}, {imu_channels}], {num_classes} classes"
+    )
     print(f"  classes: {class_names}")
 
 

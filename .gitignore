@@ -3,16 +3,23 @@
 __pycache__/
 *.pyc
 
-# Local firmware builds (any name/location)
+# Local firmware builds & agent worktrees
 build*/
 twister-out/
+.claude/
 
 # Datasets are downloaded separately (see host/data/README.md)
-host/data/DB2_s1/
-host/data/*.mat
+host/data/DB2_s*/
+host/data/**/*.mat
+app/src/td_bench_data.h
 
-# Regenerable training outputs (committed artifacts/ holds the frozen models)
+# Regenerable training outputs, model binaries, logs & host probes
+# (Already-tracked baseline artifacts model_float.tflite / model_int8.tflite stay tracked.)
 host/saved_model/
+host/artifacts/**/saved_model*/
+host/artifacts/**/*.tflite
+host/artifacts/**/*.log
+host/artifacts/arena_probe/arena_probe
 
 # Debugging log
 app/DEBUGGING.md

@@ -7,10 +7,11 @@
 #define SEMG_NUM_CHANNELS 12
 #define SEMG_WINDOW_SIZE 400
 #define SEMG_NUM_CLASSES 18
+#define SEMG_HAS_IMU 0
+#define SEMG_IMU_WINDOW_SIZE 0
+#define SEMG_IMU_NUM_CHANNELS 0
 
 extern const unsigned char g_semg_model[];
 extern const unsigned int g_semg_model_len;
 
-extern const float g_channel_mean[SEMG_NUM_CHANNELS];
-extern const float g_channel_std[SEMG_NUM_CHANNELS];
 extern const char *const g_class_names[SEMG_NUM_CLASSES];
